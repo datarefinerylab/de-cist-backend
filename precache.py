@@ -1,6 +1,6 @@
 import time
 
-from requests import HTTPError
+from urllib.error import HTTPError  # retrpred fetches 3DBAG with urllib.request.urlopen, which raises this
 from retrpred.src.INP_idf_functions.get_retrofit_data2 import get_initial_r_values
 from retrpred.src.INP_idf_functions.woon_functions_distr2 import map_archetype
 from util import BigCache
