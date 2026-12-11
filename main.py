@@ -24,7 +24,7 @@ import numpy as np
 from dataloader import load_data
 from contextlib import asynccontextmanager
 
-from util import BigCache, cache_root, get_initialized_idf, get_niemann
+from util import BigCache, cache_root, get_idd_path, get_initialized_idf, get_niemann
 
 
 # Models.
@@ -72,7 +72,7 @@ broken = set(broken_buildings_cache.iterkeys())
 niemann_existence = {int(x.replace('"','')) for y in nieman_data['BAG Pand ID'].dropna().apply(lambda x : x[1:-1].split(',')) for x in y}
 
 # Initialize IDD.
-iddfile  = "C:/EnergyPlusV23-1-0/Energy+.idd"
+iddfile  = get_idd_path()
 IDF.setiddname(iddfile)
 
 # TODO: Remove, also from get_idf and get_initialized_idf. Simply pass 1 to retrpred backend.

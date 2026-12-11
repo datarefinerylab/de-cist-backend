@@ -12,6 +12,8 @@ For Windows:
 4. Manually add the bundled `retrpred` package as well: `uv add ./retrpred`
 5. Launch the backend using `uv run fastapi dev`
 
+The EnergyPlus IDD file is expected at `C:/EnergyPlusV23-1-0/Energy+.idd`. If EnergyPlus is installed elsewhere (or you are not on Windows), set the `ENERGYPLUS_IDD` environment variable to the path of `Energy+.idd`. The backend (and `precache.py`) refuses to start with a clear error if the file does not exist.
+
 ## API
 
 
@@ -141,7 +143,7 @@ All five files are important for correct loading of a particular dataset, and mu
 The dataloader expects at the very least the `identifica` key to be present, which should corresponds to a building's [Bag Pand ID](https://www.digitaleoverheid.nl/overzicht-van-alle-onderwerpen/stelsel-van-basisregistraties/10-basisregistraties/bag/). This key is preserved in the combined dataframe, but the value is parsed and converted to an integer, instead of a string.
 
 > [!WARNING]  
-> All loaded data is converted from `EPSG:28992` to `EPSG:4326`, so there is an underlying assumption that the data uses `EPSG:28992`. For regions outside of Rotterdam, this likely does _not_ hold.
+> All loaded data is converted to `EPSG:4326`, using the CRS from the `.prj` file. Only if a dataset has no CRS is `EPSG:28992` assumed, which for regions outside of Rotterdam likely does _not_ hold.
 
 > [!WARNING]  
 > The dataloader simply concatenates the different dataframes that result from reading the shapefiles, as such it does not support overlapping regions.

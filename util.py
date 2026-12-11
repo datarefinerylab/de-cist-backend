@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from diskcache import Cache
@@ -15,6 +16,20 @@ class BigCache(Cache):
         settings.setdefault("size_limit", 50 * 1024**3) # 50 GB ceiling
         settings.setdefault("disk_min_file_size", 1024**2) # Keep entries < 1 MB inside cache.db
         super().__init__(directory, **settings)
+
+
+DEFAULT_IDD = "C:/EnergyPlusV23-1-0/Energy+.idd"
+
+
+def get_idd_path() -> str:
+    """Path to the EnergyPlus IDD file: $ENERGYPLUS_IDD, or the default Windows install location."""
+    path = os.environ.get("ENERGYPLUS_IDD", DEFAULT_IDD)
+    if not Path(path).is_file():
+        raise FileNotFoundError(
+            f"EnergyPlus IDD file not found at '{path}'. "
+            "Set the ENERGYPLUS_IDD environment variable to the path of your Energy+.idd."
+        )
+    return path
 
 
 cache_root = Path('~/de-cist').expanduser()

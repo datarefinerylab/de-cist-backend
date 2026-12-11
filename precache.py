@@ -60,7 +60,7 @@ if __name__ == '__main__':
     from retrpred.src.surr_function_make_input_vector_and_predict import (
         function_make_input_vector_and_predict,
     )
-    from util import cache_root, get_initialized_idf, get_niemann
+    from util import cache_root, get_idd_path, get_initialized_idf, get_niemann
     from tqdm_joblib import tqdm_joblib
     from tqdm import tqdm
 
@@ -74,7 +74,7 @@ if __name__ == '__main__':
     niemann_existence = {x for y in nieman_data['BAG Pand ID'].dropna().apply(lambda x : x[1:-1].split(',')) for x in y}
     pure_building_cache = BigCache(cache_root / 'pure_buildings')
 
-    iddfile  = "C:/EnergyPlusV23-1-0/Energy+.idd"
+    iddfile  = get_idd_path()
     IDF.setiddname(iddfile)
 
     def precache(idx, building):
