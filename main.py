@@ -150,8 +150,8 @@ def get_buildings(req: BuildingsRequest,  user_id: str):
         intersected.loc[idx, "archetype"] = map_archetype(building.n_archetype)
 
         for attr in ['heat', 'cool', 'elec', 'gas', 'co2', 'under', 'over']:
-            intersected.loc[idx, f"init_{attr}"] = init.get(attr, 0)
-            intersected.loc[idx, f"pred_{attr}"] = user.get(attr, 0)
+            intersected.loc[idx, f"init_{attr}"] = init.get(attr)
+            intersected.loc[idx, f"pred_{attr}"] = user.get(attr)
 
         if "retrofit" in user:
             intersected.loc[idx, "has_retrofit"] = True
