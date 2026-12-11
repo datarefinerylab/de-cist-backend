@@ -117,7 +117,11 @@ def get_buildings(req: BuildingsRequest,  user_id: str):
             print(f"checking {idx}", building_data['Nieman Typologie'], np.array([9, 10, 11, 12]), building_data['Nieman Typologie'] in np.array([9, 10, 11, 12]) )
             if not np.isnan(building_data['Nieman Typologie']) and int(building_data['Nieman Typologie']) in [9, 10, 11, 12]:
                 exclude.add(idx)
-            if "woonfunctie" not in building_data['Gebruiksdoel']:
+            gebruiksdoel = building_data['Gebruiksdoel']
+            if not isinstance(gebruiksdoel, str):
+                print(f"Excluding {idx}: Gebruiksdoel is not a string ({gebruiksdoel!r})")
+                exclude.add(idx)
+            elif "woonfunctie" not in gebruiksdoel:
                 exclude.add(idx)
 
     intersected: gpd.GeoDataFrame = app.state.gdf.loc[list(indices-exclude)]
@@ -125,7 +129,7 @@ def get_buildings(req: BuildingsRequest,  user_id: str):
 
     # Add predicted features:
     ucache = user_cache(user_id)
-    for idx in indices:
+    for idx in indices - exclude:
         print(idx, type(idx))
         init: dict[str, float] = base_prediction_cache.get(idx, {})
         user: dict[str, float] = ucache.get(int(idx), {})
@@ -159,7 +163,7 @@ def get_buildings(req: BuildingsRequest,  user_id: str):
 
         # NOTE: For some buildings this will change around, because they
         #       are on square boundaries. This is a non-issue for now.
-        if req.square_id:
+        if req.square_id is not None:
             intersected.loc[idx, "square_id"] = req.square_id
 
 
@@ -240,7 +244,7 @@ def get_predictions(req: PredictRequest,  user_id: str):
 
         if req.r_package.name !=  None or req.r_active:
             retr = {"retrofit" : {"passive": req.r_package.model_dump(), "active": [x.model_dump() for x in req.r_active]}}
-            if req.square_id:
+            if req.square_id is not None:
                 meta["square_id"] = req.square_id
         cache[bag_id] = preds | retr | meta
         res[bag_id] = preds | retr | meta
