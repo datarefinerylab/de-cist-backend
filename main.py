@@ -1,10 +1,11 @@
-from typing import Literal, Optional
+import uuid
+from typing import Annotated, Literal, Optional
 from fastapi import FastAPI, Response
 import geopandas as gpd
 import json
 
 from precache import create_init_record, default_cooling, default_heating
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from shapely import Polygon, convex_hull
 from pathlib import Path
 from diskcache import Cache
@@ -25,6 +26,18 @@ from dataloader import load_data
 from contextlib import asynccontextmanager
 
 from util import BigCache, cache_root, get_initialized_idf, get_niemann
+
+
+def _validate_user_id(value: str) -> str:
+    """Only UUIDs may be user ids, since the id is used as a folder name in the cache root."""
+    try:
+        return str(uuid.UUID(value))  # Canonical lowercase form.
+    except ValueError:
+        raise ValueError("user_id must be a UUID")
+
+
+# A user id as accepted by every endpoint: a UUID, normalized to its canonical lowercase form.
+UserId = Annotated[str, AfterValidator(_validate_user_id)]
 
 
 # Models.
@@ -87,13 +100,13 @@ def user_cache(user_id: str):
 
 
 @app.get("/api/hello")
-def hello( user_id: str ):
+def hello( user_id: UserId ):
     _ = user_cache(user_id)
     return {"Hello": user_id}
 
 
 @app.get("/api/retrofits/")
-def get_retrofitted_buildings(user_id: str):
+def get_retrofitted_buildings(user_id: UserId):
     cache = user_cache(user_id)
     if cache:
         return json.dumps({k:cache[k] for k in cache if "retrofit" in cache[k]})
@@ -101,7 +114,7 @@ def get_retrofitted_buildings(user_id: str):
 
 
 @app.post("/api/buildings/")
-def get_buildings(req: BuildingsRequest,  user_id: str):
+def get_buildings(req: BuildingsRequest,  user_id: UserId):
     broken = set(broken_buildings_cache.iterkeys())
     # Use convex hull to deal with nonsensical shapes.
     indices: set[int] = {x for x in app.state.gdf.index[app.state.gdf.sindex.query(convex_hull(Polygon(req.coordinates)), predicate="intersects")]}
@@ -168,12 +181,12 @@ def get_buildings(req: BuildingsRequest,  user_id: str):
 
 
 @app.get("/api/reset/")
-def reset_user(user_id: str):
+def reset_user(user_id: UserId):
     _ = user_cache(user_id).clear()
 
 
 @app.post("/api/predict/")
-def get_predictions(req: PredictRequest,  user_id: str):
+def get_predictions(req: PredictRequest,  user_id: UserId):
     res = {}
     print("Setting up...")
 
@@ -249,7 +262,7 @@ def get_predictions(req: PredictRequest,  user_id: str):
 
 
 @app.get("/api/idf/")
-def get_idf_image(user_id: str, bag_id: int):
+def get_idf_image(user_id: UserId, bag_id: int):
     (idf, building, records_init_singleb) = get_initialized_idf(bag_id, n_sim)
     idf.view_model(test=True)
 
