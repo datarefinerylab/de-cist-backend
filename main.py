@@ -4,7 +4,7 @@ import geopandas as gpd
 import json
 
 from precache import create_init_record, default_cooling, default_heating
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from shapely import Polygon, convex_hull
 from pathlib import Path
 from diskcache import Cache
@@ -28,15 +28,32 @@ from util import BigCache, cache_root, get_initialized_idf, get_niemann
 
 
 # Models.
+# Systems retrpred knows about. Heating/cooling system names become the record's `heating_system`/`cooling_system`
+# (`"_".join(action.split("_")[1:])` in surr_function_make_input_vector_and_predict_over_time.py), which must match
+# its one-hot columns heat_system_*/cool_system_* (gas_boiler, heat_pump, district_heating, no_heating / no_cooling, dx_airco).
+HeatingRetrofitName = Literal['retrofit_no_heating', 'retrofit_gas_boiler', 'retrofit_heat_pump', 'retrofit_district_heating']
+CoolingRetrofitName = Literal['retrofit_no_cooling', 'retrofit_dx_airco']
+
+# Numeric passive components. These become `retrofit_<value>` and are parsed with float()/int() by retrpred.
+PassiveComponent = Literal['wall', 'roof', 'floor', 'window', 'inf_rate']
+
+
 class ActiveRetrofit(BaseModel):
-    name: str
+    name: HeatingRetrofitName | CoolingRetrofitName
     retro_type: Literal['heating', 'cooling']
     params: None | dict[str, float] = None  # NOTE: Currently unused.
+
+    @model_validator(mode='after')
+    def check_name_matches_type(self):
+        valid = HeatingRetrofitName if self.retro_type == 'heating' else CoolingRetrofitName
+        if self.name not in valid.__args__:
+            raise ValueError(f"name '{self.name}' is not a {self.retro_type} retrofit, expected one of {list(valid.__args__)}")
+        return self
 
 
 class PassiveRetrofit(BaseModel):
     name: str | None
-    values: dict[str, float]
+    values: dict[PassiveComponent, float]
 
 
 class BuildingsRequest(BaseModel):

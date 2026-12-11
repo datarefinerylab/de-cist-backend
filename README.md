@@ -60,12 +60,14 @@ Gets the predictions for the given buildings. If there is nothing to predict, e.
   - buildings (`array`)
   - r_package (`object`)
     - name (`string | null`)
-    - values (`object[string, number]`)
+    - values (`object[string, number]`) : keys must be one of `wall`, `roof`, `floor`, `window`, `inf_rate`
   - r_active (`array[object]`)
-    - name (`string`)
+    - name (`string`) : for `retro_type` `"heating"` one of `retrofit_no_heating`, `retrofit_gas_boiler`, `retrofit_heat_pump`, `retrofit_district_heating`; for `"cooling"` one of `retrofit_no_cooling`, `retrofit_dx_airco`
     - retro_type (`"heating" | "cooling"`)
     - params (`object[string, number]`) *(optional)*
   - square_id (`any`) *(optional)*
+
+Unknown retrofit names, unknown `values` keys, or a name that does not match its `retro_type` are rejected with a `422`.
 
 #### Returns
 Predictions object for all the given buildings, with bag id as key, and prediction results as values, with the following format:
