@@ -127,10 +127,14 @@ dependencies = [
     "wandb==0.28.1",
     "wcwidth>=0.9.2",
     "webencodings==0.5.1",
-    "torch"
+    "torch",
+    "retrpred",
 ]
 
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
 ]
+
+[tool.uv.sources]
+retrpred = { path = "retrpred", editable = true }
