@@ -1,5 +1,5 @@
 from typing import Literal, Optional
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
 import geopandas as gpd
 import json
 
@@ -17,8 +17,11 @@ from retrpred.src.INP_idf_functions.getdata_functions_building import getNieman_
 from retrpred.src.INP_idf_functions.woon_functions_distr2 import map_archetype
 from geomeppy import IDF
 
+import matplotlib
+matplotlib.use("Agg")  # Headless backend; figures are only rendered to PNG.
 import matplotlib.pyplot as plt
 import io
+import threading
 import numpy as np
 
 from dataloader import load_data
@@ -248,14 +251,28 @@ def get_predictions(req: PredictRequest,  user_id: str):
     return json.dumps(res)
 
 
+# pyplot keeps process-global "current figure" state, and FastAPI runs these endpoints in a thread pool.
+idf_render_lock = threading.Lock()
+
+
 @app.get("/api/idf/")
 def get_idf_image(user_id: str, bag_id: int):
-    (idf, building, records_init_singleb) = get_initialized_idf(bag_id, n_sim)
-    idf.view_model(test=True)
+    if bag_id not in app.state.gdf.index or bag_id in broken_buildings_cache:
+        raise HTTPException(status_code=404, detail=f"No (working) building with bag_id {bag_id}")
 
-    f = io.BytesIO()
-    plt.xlabel("(m)")
-    plt.ylabel("(m)")
-    plt.gcf().savefig(f, format = 'png')
-    f.seek(0)
-    return Response(content=f.read(), media_type="image/png")
+    with idf_render_lock:
+        figures_before = set(plt.get_fignums())
+        try:
+            (idf, building, records_init_singleb) = get_initialized_idf(bag_id, n_sim)
+            idf.view_model(test=True)
+
+            f = io.BytesIO()
+            plt.xlabel("(m)")
+            plt.ylabel("(m)")
+            plt.gcf().savefig(f, format = 'png')
+            f.seek(0)
+            return Response(content=f.read(), media_type="image/png")
+        finally:
+            # view_model opens a figure and never closes it. Close whatever this request created, also on errors.
+            for num in set(plt.get_fignums()) - figures_before:
+                plt.close(num)
