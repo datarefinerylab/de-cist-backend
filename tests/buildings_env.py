@@ -20,37 +20,47 @@ class FakeBuilding:
     pp_ht_floor = 3.0
     pp_compactness_ratio = 1.5
     bag_area_walls_adiab = 0.0
-    n_archetype = 1
+    n_archetype = 21.0
+
+
+# What the fake model predicts for a building without a cached baseline.
+COMPUTED = {"heat": 10.0, "cool": 20.0, "elec": 70.0, "gas": 30.0, "co2": 50.0, "under": 0.0, "over": 60.0}
 
 
 class BuildingsEnv:
     def __init__(self, main, tmp_path, monkeypatch):
+        import baseline
+        import util
+
         self.main = main
         self.idf_calls = []
+        self.predict_calls = 0
         self.niemann = {}  # bag id -> dict of Niemann row values
         self.fail_ids = set()  # ids whose model build raises
 
         self.base = Cache(tmp_path / "prediction")
         self.broken = Cache(tmp_path / "broken")
         self.pure = Cache(tmp_path / "pure")
-        monkeypatch.setattr(main, "base_prediction_cache", self.base)
+        monkeypatch.setattr(baseline, "baseline_cache", self.base)
         monkeypatch.setattr(main, "broken_buildings_cache", self.broken)
-        monkeypatch.setattr(main, "pure_building_cache", self.pure)
-        monkeypatch.setattr(main, "map_archetype", lambda a: 1)
-        monkeypatch.setattr(main, "get_niemann", self._get_niemann)
-        monkeypatch.setattr(main, "get_initialized_idf", self._get_idf)
-        monkeypatch.setattr(main, "niemann_existence", self._existence())
+        monkeypatch.setattr(util, "pure_building_cache", self.pure)
+        monkeypatch.setattr(util, "get_niemann", self._get_niemann)
+        monkeypatch.setattr(baseline, "function_make_input_vector_and_predict", self._predict)
+        self.set_get_idf = lambda f: [monkeypatch.setattr(m, "get_initialized_idf", f) for m in (main, util, baseline)]
+        self.set_get_idf(self._get_idf)
         self._monkeypatch = monkeypatch
-
-    def _existence(self):
-        return _Everything()
 
     def _get_niemann(self, idx):
         data = self.niemann.get(int(idx), {})
         row = {"Nieman Typologie": 1.0, "Gebruiksdoel": "woonfunctie"} | data
         return pd.Series(row)
 
-    def _get_idf(self, bag_id, n_sim):
+    def _predict(self, idf, building, records):
+        self.predict_calls += 1
+        return [{"heating_dem_m2": 10.0, "cooling_dem_m2": 20.0, "heating_gas_m2": 30.0, "heating_elec_m2": 30.0,
+                 "cooling_elec_m2": 40.0, "carbon emissions": 50.0, "avg_underheat_hours": 0.0, "avg_overheat_hours": 60.0}]
+
+    def _get_idf(self, bag_id):
         self.idf_calls.append(int(bag_id))
         if int(bag_id) in self.fail_ids:
             raise RuntimeError("cannot build")
@@ -61,18 +71,6 @@ class BuildingsEnv:
         gdf = gpd.GeoDataFrame({"name": [f"b{i}" for i in ids]}, geometry=geoms, index=pd.Index(ids, name="identifica"), crs="EPSG:4326")
         self._monkeypatch.setattr(self.main.app.state, "gdf", gdf, raising=False)
         return gdf
-
-
-class _Everything:
-    """Stand-in for the niemann_existence set: every id has Niemann data."""
-
-    def __and__(self, other):
-        return set(other)
-
-    __rand__ = __and__
-
-    def __contains__(self, item):
-        return True
 
 
 @pytest.fixture

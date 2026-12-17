@@ -42,7 +42,7 @@ def idf_client(client, benv, monkeypatch):
     FakeIdf.active = FakeIdf.max_active = 0
     state = {"fail": False}
 
-    def fake_get_initialized_idf(bag_id, n_sim):
+    def fake_get_initialized_idf(bag_id):
         if bag_id != 101:  # like the real thing: unknown buildings raise.
             raise KeyError(bag_id)
         return (FakeIdf(fail=state["fail"]), None, None)

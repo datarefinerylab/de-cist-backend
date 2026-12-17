@@ -11,7 +11,7 @@ def predict_client(client, main_mod, monkeypatch):
     class FakeBuilding:
         pass
 
-    monkeypatch.setattr(main_mod, "get_initialized_idf", lambda bag_id, n: (object(), FakeBuilding(), None))
+    monkeypatch.setattr(main_mod, "get_initialized_idf", lambda bag_id: (object(), FakeBuilding(), None))
     monkeypatch.setattr(main_mod, "create_init_record", lambda building: {})
 
     def fake_predict(idf, building, init_rec, lifetime, plan):
@@ -72,7 +72,7 @@ def test_frontend_active_payloads_accepted(predict_client, active):
 def test_frontend_combined_payload_accepted(predict_client):
     r = post(predict_client, body(FRONTEND_PASSIVE[2][1], FRONTEND_ACTIVE[1::2][:2], "deep_limited_inf"))
     assert r.status_code == 200, r.text
-    assert set(json.loads(r.json())) == {"1"}
+    assert set(r.json()) == {"1"}
 
 
 def test_unknown_active_name_is_422_naming_field(predict_client):

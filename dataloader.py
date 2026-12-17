@@ -18,4 +18,6 @@ def load_data(data_path=Path(__file__).parent / 'data'):
 		sub_gdf["identifica"] = sub_gdf["identifica"].apply(lambda x: x.split('.')[-1]).astype('int64')
 		dfs.append(sub_gdf.to_crs("EPSG:4326"))
 	print("TOTAL DATAFRAMES LOADED:", len(dfs))
-	return pd.concat(dfs).set_index('identifica')
+	gdf = pd.concat(dfs).set_index('identifica')
+	# Overlapping datasets contain the same building more than once; the first one is as good as any.
+	return gdf[~gdf.index.duplicated(keep='first')]

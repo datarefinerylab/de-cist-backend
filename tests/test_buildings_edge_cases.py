@@ -1,4 +1,3 @@
-import json
 
 import numpy as np
 import pytest
@@ -9,7 +8,7 @@ from buildings_env import SQUARE, UID, benv  # noqa: F401  (fixture)
 def post_buildings(client, **extra):
     r = client.post("/api/buildings/", params={"user_id": UID}, json={"coordinates": SQUARE, **extra})
     assert r.status_code == 200, r.text
-    return {int(f["id"]): f["properties"] for f in json.loads(r.json() if r.text.startswith('"') else r.text)["features"]}
+    return {int(f["id"]): f["properties"] for f in r.json()["features"]}
 
 
 @pytest.mark.parametrize("bad", [np.nan, None, 12.0])
@@ -32,7 +31,7 @@ def test_excluded_buildings_never_get_a_model_build(client, benv):
     feats = post_buildings(client)
 
     assert set(feats) == {101}
-    assert benv.idf_calls == [101]
+    assert set(benv.idf_calls) == {101}
     assert 102 not in benv.broken and 103 not in benv.broken and 104 not in benv.broken
 
 
@@ -45,7 +44,7 @@ def test_square_id_zero_round_trips_in_buildings(client, benv):
 
 
 def test_square_id_zero_is_cached_in_predict(client, main_mod, monkeypatch):
-    monkeypatch.setattr(main_mod, "get_initialized_idf", lambda bag_id, n: (object(), object(), None))
+    monkeypatch.setattr(main_mod, "get_initialized_idf", lambda bag_id: (object(), object(), None))
     monkeypatch.setattr(main_mod, "create_init_record", lambda building: {})
     monkeypatch.setattr(main_mod, "function_make_input_vector_and_predict_over_time", lambda *a: [{
         "heating_dem_m2": 1.0, "cooling_dem_m2": 1.0, "heating_gas_m2": 1.0, "heating_elec_m2": 1.0,
@@ -61,5 +60,5 @@ def test_square_id_zero_is_cached_in_predict(client, main_mod, monkeypatch):
     r = client.post("/api/predict/", params={"user_id": UID}, json=body)
 
     assert r.status_code == 200, r.text
-    assert json.loads(r.json())["101"]["square_id"] == 0
+    assert r.json()["101"]["square_id"] == 0
     assert main_mod.user_cache(UID)[101]["square_id"] == 0

@@ -122,8 +122,9 @@ The main files used by the backend consist of:
 ├─ data/... # The data folder.
 ├─ main.py # Main application and entry point.
 ├─ dataloader.py # Responsible module for loading and converting the GeoJSON data.
-├─ precache.py # Script and module that precaches the prediction and building data.
-├─ util.py # Mostly caching utilities.
+├─ baseline.py # The baseline prediction (before any retrofit) of a building.
+├─ precache.py # Script that precaches the prediction and building data.
+├─ util.py # All shared caches, and the functions that fill them.
 .
 .
 .
@@ -157,7 +158,7 @@ The dataloader expects at the very least the `identifica` key to be present, whi
 > All loaded data is converted to `EPSG:4326`, using the CRS from the `.prj` file. Only if a dataset has no CRS is `EPSG:28992` assumed, which for regions outside of Rotterdam likely does _not_ hold.
 
 > [!WARNING]  
-> The dataloader simply concatenates the different dataframes that result from reading the shapefiles, as such it does not support overlapping regions.
+> Datasets may overlap: a building that occurs in more than one shapefile is loaded once, from the first file that has it.
 
 
 
@@ -173,11 +174,10 @@ In this project, diskcache is used as a permanent data store. For that purpose, 
 
 The following items are cached:
 
-- The `get_niemann` function.
 - The `get_idf` function (this one is the biggest), which caches the IDF, the building class, and the initial random sample records (unused).
-- The buildings that are output from `get_idf` are cached separately in `pure_building_cache` for additional speed in situations where nothing else is needed.
-- The initial predictions in `base_prediction_cache`.
-- Buildings that are broken are remembered in `broken_buildings_cache`.
+- The buildings that are output from `get_idf` are cached separately in `pure_building_cache` (use `get_building`) for additional speed in situations where nothing else is needed.
+- The baseline predictions in `baseline_cache` (use `get_baseline`, which calculates missing ones on the spot). Rename its folder in `util.py` whenever the model or its inputs change.
+- Buildings that could not be modelled because of an error are remembered in `broken_buildings_cache`. Network errors are not, so those are tried again.
 - User data, e.g. what they have retrofitted so far. Resides in individual caches per user id, the `user_cache` method is used to retrieve/read them.
 
 > [!WARNING]  
@@ -189,9 +189,9 @@ The project comes with some runnable tools/scripts.
 
 ### precache.py
 
-Used for precaching all the prediction and building data. It uses joblib to spin up a bunch of threads that go through everything, skipping buildings that do not meet certain criteria such as when they do not have Niemann data defined for them.
+Used for precaching all the prediction and building data. It uses joblib to spin up a bunch of threads that go through everything, skipping buildings that cannot be modelled, such as those without a home or without a Nieman typology. It ends with a count per outcome, and can be run again to continue where it stopped. Precaching is optional: the backend calculates what is missing, but that takes a few seconds per building.
 
-Simply run it using `uv run python precache.py`.
+Simply run it using `uv run python precache.py`. Add `--redo-errored` to also retry buildings that failed before.
 
 ### converter.py
 

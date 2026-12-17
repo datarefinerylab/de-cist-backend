@@ -9,13 +9,20 @@ import torch.nn as nn
 import torch.optim as optim
 
 import json
+import warnings
+from functools import lru_cache
 from pathlib import Path
 
 from INP_idf_functions.woon_functions_distr2 import map_archetype
 
+# The scalers were saved with scikit-learn 1.2 and fitted without column names, which gives several warnings per
+# prediction. tests/test_model_inputs.py checks that the predictions are still right.
+warnings.filterwarnings("ignore", module="sklearn")
+
 file_path = Path(__file__).resolve().parent.parent
 
 
+@lru_cache(maxsize=1)  # Reading these from disk takes longer than a prediction.
 def load_models():
 
     class NeuralNet_3_Ln_2DBottleneck(nn.Module):

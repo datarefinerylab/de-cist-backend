@@ -1,34 +1,34 @@
-import uuid
-from typing import Annotated, Literal, Optional
-from fastapi import FastAPI, HTTPException, Response
-import geopandas as gpd
+import io
 import json
+import threading
+import uuid
+from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 
-from precache import BASELINE_CACHE, create_init_record, default_cooling, default_heating
+import geopandas as gpd
+import matplotlib
+from diskcache import Cache
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import AfterValidator, BaseModel, model_validator
 from shapely import Polygon, convex_hull
-from pathlib import Path
-from diskcache import Cache
 
-from retrpred.src.surr_function_make_input_vector_and_predict import function_make_input_vector_and_predict
-from retrpred.src.surr_function_make_input_vector_and_predict_over_time import function_make_input_vector_and_predict_over_time
-from retrpred.src.gen_function_make_geometry_idf_sample_initial import make_geometry_idf_sample_distr
-from retrpred.src.niemann import nieman_data
-from retrpred.src.INP_idf_functions.getdata_functions_building import getNieman_data
-from retrpred.src.INP_idf_functions.woon_functions_distr2 import map_archetype
-from geomeppy import IDF
-
-import matplotlib
 matplotlib.use("Agg")  # Headless backend; figures are only rendered to PNG.
 import matplotlib.pyplot as plt
-import io
-import threading
-import numpy as np
 
+from baseline import create_init_record, get_baseline
 from dataloader import load_data
-from contextlib import asynccontextmanager
-
-from util import BigCache, cache_root, get_idd_path, get_initialized_idf, get_niemann, is_network_error
+from retrpred.src.INP_idf_functions.woon_functions_distr2 import map_archetype
+from retrpred.src.surr_function_make_input_vector_and_predict_over_time import (
+    function_make_input_vector_and_predict_over_time,
+)
+from util import (
+    broken_buildings_cache,
+    cache_root,
+    get_building,
+    get_initialized_idf,
+    is_modellable,
+    is_network_error,
+)
 
 
 def _validate_user_id(value: str) -> str:
@@ -95,22 +95,6 @@ app = FastAPI(lifespan=lifespan)
 
 caches: dict[str, Cache] = {}
 
-base_prediction_cache = BigCache(cache_root / BASELINE_CACHE)
-broken_buildings_cache = BigCache(cache_root / 'broken')
-pure_building_cache = BigCache(cache_root / 'pure_buildings')
-pred_existence = set(base_prediction_cache.iterkeys())
-broken = set(broken_buildings_cache.iterkeys())
-
-# Used for quickly checking whether niemann data exists for some building.
-niemann_existence = {int(x.replace('"','')) for y in nieman_data['BAG Pand ID'].dropna().apply(lambda x : x[1:-1].split(',')) for x in y}
-
-# Initialize IDD.
-iddfile  = get_idd_path()
-IDF.setiddname(iddfile)
-
-# TODO: Remove, also from get_idf and get_initialized_idf. Simply pass 1 to retrpred backend.
-n_sim=1
-
 
 # Retrieve user cache.
 def user_cache(user_id: str):
@@ -128,9 +112,7 @@ def hello( user_id: UserId ):
 @app.get("/api/retrofits/")
 def get_retrofitted_buildings(user_id: UserId):
     cache = user_cache(user_id)
-    if cache:
-        return json.dumps({k:cache[k] for k in cache if "retrofit" in cache[k]})
-    return "{}"
+    return {k: cache[k] for k in cache if "retrofit" in cache[k]}
 
 
 @app.post("/api/buildings/")
@@ -138,52 +120,27 @@ def get_buildings(req: BuildingsRequest,  user_id: UserId):
     broken = set(broken_buildings_cache.iterkeys())
     # Use convex hull to deal with nonsensical shapes.
     indices: set[int] = {x for x in app.state.gdf.index[app.state.gdf.sindex.query(convex_hull(Polygon(req.coordinates)), predicate="intersects")]}
-    indices &= niemann_existence
-    indices -= broken
+    indices = {idx for idx in indices - broken if is_modellable(idx)}
     print("Getting buildings...", indices)
 
-    # Perform checks against Niemann data and exclude.
-    exclude = set()
-    for idx in indices:   
-        building_data = get_niemann(idx)
-        # Without a row or a typology (e.g. shops, offices) there is no model for the building.
-        if building_data is None or np.isnan(building_data['Nieman Typologie']):
-            exclude.add(idx)
-        else:
-            print(f"checking {idx}", building_data['Nieman Typologie'], np.array([9, 10, 11, 12]), building_data['Nieman Typologie'] in np.array([9, 10, 11, 12]) )
-            if int(building_data['Nieman Typologie']) in [9, 10, 11, 12]:
-                exclude.add(idx)
-            gebruiksdoel = building_data['Gebruiksdoel']
-            if not isinstance(gebruiksdoel, str):
-                print(f"Excluding {idx}: Gebruiksdoel is not a string ({gebruiksdoel!r})")
-                exclude.add(idx)
-            elif "woonfunctie" not in gebruiksdoel:
-                exclude.add(idx)
-
-    intersected: gpd.GeoDataFrame = app.state.gdf.loc[list(indices-exclude)]
-
+    intersected: gpd.GeoDataFrame = app.state.gdf.loc[list(indices)]
 
     # Add predicted features:
     ucache = user_cache(user_id)
-    for idx in indices - exclude:
-        print(idx, type(idx))
-        init: dict[str, float] = base_prediction_cache.get(idx, {})
-        user: dict[str, float] = ucache.get(int(idx), {})
-        if int(idx) not in pure_building_cache:
-            try:
-                pure_building_cache[int(idx)] = get_initialized_idf(int(idx), n_sim)[1]
-                
-            except Exception as e:
-                if is_network_error(e):
-                    # Leave the building out of this response, but do try it again next time.
-                    print(f"Could not reach 3DBAG for '{idx}': {type(e).__name__}: {e}")
-                    broken.add(idx)
-                    continue
-                print(f"Could not retrieve idf/building for '{idx}', marking as broken.")
-                broken_buildings_cache[int(idx)] = f"{type(e).__name__}: {e}"
-                broken.add(idx)
-                continue
-        building = pure_building_cache[idx]
+    for idx in indices:
+        user: dict[str, float] = ucache.get(idx, {})
+        try:
+            building = get_building(idx)
+            init = get_baseline(idx)
+        except Exception as e:
+            broken.add(idx)
+            if is_network_error(e):
+                # Leave the building out of this response, but do try it again next time.
+                print(f"Could not reach 3DBAG for '{idx}': {type(e).__name__}: {e}")
+            else:
+                print(f"Could not model '{idx}', marking as broken: {type(e).__name__}: {e}")
+                broken_buildings_cache[idx] = f"{type(e).__name__}: {e}"
+            continue
         print("Loaded building", idx)
 
         # Add building-specific data
@@ -209,7 +166,8 @@ def get_buildings(req: BuildingsRequest,  user_id: UserId):
 
 
 
-    return intersected.loc[list(indices-exclude-broken)].to_json()
+    # Already JSON, so pass it on as is instead of letting FastAPI encode it a second time.
+    return Response(content=intersected.loc[list(indices - broken)].to_json(), media_type="application/json")
 
 
 @app.get("/api/reset/")
@@ -251,8 +209,8 @@ def get_predictions(req: PredictRequest,  user_id: UserId):
     for bag_id in req.buildings:
         if req.r_package.name !=  None or req.r_active:
             print("Getting IDF")
-            (idf, building, records_init_singleb) = get_initialized_idf(bag_id, n_sim)
-            
+            (idf, building, _) = get_initialized_idf(bag_id)
+
             init_rec  = [create_init_record(building)]
 
             print("INITIAL STATE:")
@@ -264,7 +222,6 @@ def get_predictions(req: PredictRequest,  user_id: UserId):
             rec = function_make_input_vector_and_predict_over_time(idf, building, init_rec, building_lifetime, retrofit_plan)[-1]
             # print("OUTPUT:", recs)
             print("Prediction finished!")
-            # recs = function_make_input_vector_and_predict(idf, building, records_init_singleb)[0]  # For now, just take the first.
             heating = rec['heating_dem_m2']
             cooling = rec['cooling_dem_m2']
             gas = rec["heating_gas_m2"]
@@ -272,8 +229,6 @@ def get_predictions(req: PredictRequest,  user_id: UserId):
             co2 = rec["carbon_emissions"]
             under = rec["avg_underheat_hours"]
             over = rec["avg_overheat_hours"]
-
-            original: dict[str, float] | None = base_prediction_cache.get(bag_id, None)
 
             preds: dict = {"heat": heating, "cool":cooling, "elec": elec,"gas": gas,"co2": co2, "under": under, "over": over}
             print("Predicted:", preds)
@@ -290,7 +245,7 @@ def get_predictions(req: PredictRequest,  user_id: UserId):
         cache[bag_id] = preds | retr | meta
         res[bag_id] = preds | retr | meta
 
-    return json.dumps(res)
+    return res
 
 
 # pyplot keeps process-global "current figure" state, and FastAPI runs these endpoints in a thread pool.
@@ -305,7 +260,7 @@ def get_idf_image(user_id: UserId, bag_id: int):
     with idf_render_lock:
         figures_before = set(plt.get_fignums())
         try:
-            (idf, building, records_init_singleb) = get_initialized_idf(bag_id, n_sim)
+            (idf, _, _) = get_initialized_idf(bag_id)
             idf.view_model(test=True)
 
             f = io.BytesIO()

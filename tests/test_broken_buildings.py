@@ -14,7 +14,7 @@ TYPOLOGIES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21]
 
 @pytest.mark.parametrize("typology", TYPOLOGIES)
 def test_init_record_uses_values_of_the_buildings_own_typology(typology):
-    from precache import create_init_record
+    from baseline import create_init_record
     from retrpred.src.INP_idf_functions.get_retrofit_data2 import get_initial_r_values
 
     record = create_init_record(SimpleNamespace(n_archetype=float(typology)))
@@ -24,7 +24,7 @@ def test_init_record_uses_values_of_the_buildings_own_typology(typology):
 
 
 def test_init_record_rejects_unknown_typology():
-    from precache import create_init_record
+    from baseline import create_init_record
 
     with pytest.raises(ValueError, match="typology"):
         create_init_record(SimpleNamespace(n_archetype=0))
@@ -91,36 +91,38 @@ def post(client):
     return r
 
 
-def test_building_without_typology_is_left_out_but_not_broken(client, benv):
+@pytest.mark.parametrize("row", [{"Nieman Typologie": np.nan}, {"Nieman Typologie": 10.0},
+                                 {"Gebruiksdoel": np.nan}, {"Gebruiksdoel": '["winkelfunctie"]'}])
+def test_building_we_cannot_model_is_left_out_but_not_broken(client, benv, row):
     benv.set_gdf([101, 102])
-    benv.niemann[101] = {"Nieman Typologie": np.nan}
+    benv.niemann[101] = row
     r = post(client)
-    assert benv.idf_calls == [102]
+    assert set(benv.idf_calls) == {102}
     assert list(benv.broken) == []
     assert "102" in r.text and "101" not in r.text
 
 
 @pytest.mark.parametrize("error", [URLError("no route"), HTTPError("u", 502, "Bad Gateway", {}, None), TimeoutError()])
-def test_network_error_does_not_mark_a_building_as_broken(client, benv, monkeypatch, error):
+def test_network_error_does_not_mark_a_building_as_broken(client, benv, error):
     benv.set_gdf([101])
 
-    def fail(bag_id, n_sim):
+    def fail(bag_id):
         raise error
 
-    monkeypatch.setattr(benv.main, "get_initialized_idf", fail)
+    benv.set_get_idf(fail)
     post(client)
     assert list(benv.broken) == []
-    monkeypatch.setattr(benv.main, "get_initialized_idf", benv._get_idf)
+    benv.set_get_idf(benv._get_idf)
     assert "101" in post(client).text  # It is back as soon as 3DBAG is.
 
 
 @pytest.mark.parametrize("error", [KeyError("x"), HTTPError("u", 404, "Not Found", {}, None), FileNotFoundError("x")])
-def test_other_errors_do_mark_a_building_as_broken(client, benv, monkeypatch, error):
+def test_other_errors_do_mark_a_building_as_broken(client, benv, error):
     benv.set_gdf([101])
 
-    def fail(bag_id, n_sim):
+    def fail(bag_id):
         raise error
 
-    monkeypatch.setattr(benv.main, "get_initialized_idf", fail)
+    benv.set_get_idf(fail)
     post(client)
     assert list(benv.broken) == [101]
